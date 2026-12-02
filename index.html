@@ -474,7 +474,7 @@ function migrate(s){
     tr:(s.tr&&typeof s.tr==="object")?s.tr:{},
     rating:parseInt(s.rating,10)||0, done:!!s.done,
     note:s.note||"", added:s.added||Date.now(), updated:s.updated||Date.now(),
-    open:!!s.open, openDet:false };
+    open:false, openDet:false };
   Object.keys(o.tr).forEach(function(k){ var v=parseInt(o.tr[k],10)||0; if(v) o.tr[k]=v; else delete o.tr[k] });
   return o;
 }
@@ -1119,9 +1119,15 @@ function scrivi(s){ if(coda.indexOf(s)<0) coda.push(s); programma() }
 function elimina(s){ var i=coda.indexOf(s); if(i>-1) coda.splice(i,1); daCancellare.push(s.id); programma() }
 function programma(){ clearTimeout(programma._t); programma._t=setTimeout(flush,250); accUI() }
 function inSospeso(){ return coda.length+daCancellare.length+(inVolo?1:0) }
+/* lo stato di apertura delle schede resta sul dispositivo: non va scritto sul server */
+function pulito(s){
+  var c=JSON.parse(JSON.stringify(s));
+  ["open","openDet","openSea","openBev","openImg","openForm","openPasti"].forEach(function(k){ delete c[k] });
+  return c;
+}
 function pushShows(lista,keepalive){
   if(!lista.length) return Promise.resolve();
-  var righe=lista.map(function(s){ return { id:s.id, payload:s, updated_at:new Date().toISOString() } });
+  var righe=lista.map(function(s){ return { id:s.id, payload:pulito(s), updated_at:new Date().toISOString() } });
   var blocchi=[]; for(var i=0;i<righe.length;i+=80) blocchi.push(righe.slice(i,i+80));
   return blocchi.reduce(function(p,b){
     return p.then(function(){
