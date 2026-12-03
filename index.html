@@ -655,6 +655,7 @@ function card(s){
   h+='<div class="acts">'+
      (st==="done"?'<button class="btn sm" data-a="undone" data-i="'+s.id+'" title="Rimettilo fra quelli da ascoltare">↩ Da ascoltare</button>'
                  :'<button class="btn sm" data-a="done" data-i="'+s.id+'" title="Segna come ascoltato">✓ Ascoltato</button>')+
+     (s.tracks.length?'':'<button class="btn sm" data-a="riscarica" data-i="'+s.id+'" title="Cerca di nuovo la scaletta">⟳ Scaletta</button>')+
      '<button class="btn sm" data-a="open" data-i="'+s.id+'">'+(s.open?"▴":"▾")+' Brani</button>'+
      '<button class="btn sm" data-a="edit" data-i="'+s.id+'">'+(s.openDet?"▴":"▾")+' Dettagli</button>'+
      (w?'<a class="info" href="'+esc(w.href)+'" target="_blank" rel="noopener" title="'+esc(w.tip)+'">↗ Info</a>':'')+
@@ -727,10 +728,35 @@ function completaAnteprime(s){
   prossimo();
 }
 
+/* scaletta mancante: si prova la fonte dell'album, poi MusicBrainz cercando artista e titolo */
+function scalettaDi(s){
+  var prove=[];
+  if(s.src && s.src.p==="itunes") prove.push(function(){ return itAlbum(s.src.id, s.src.st||"it") });
+  prove.push(function(){
+    return mbSearch(s.artist+" "+s.title).then(function(l){
+      var uguale=l.filter(function(g){ return norm(g.title)===norm(s.title) })[0]||l[0];
+      return uguale ? mbAlbum(uguale) : {tracks:[]};
+    });
+  });
+  function prova(i){
+    if(i>=prove.length) return Promise.resolve([]);
+    return prove[i]().then(function(o){ return (o.tracks&&o.tracks.length)?o.tracks:prova(i+1) }).catch(function(){ return prova(i+1) });
+  }
+  return prova(0);
+}
+
 /* ---- azioni sulla scheda ---- */
 document.addEventListener("click",function(ev){
   var b=ev.target.closest("[data-a]"); if(!b) return;
   var a=b.dataset.a, s=find(b.dataset.i); if(!s) return;
+  if(a==="riscarica"){
+    toast("Cerco la scaletta…");
+    scalettaDi(s).then(function(t){
+      if(t.length){ s.tracks=t; tocca(s,true); render(); toast("Scaletta trovata") }
+      else toast("Scaletta ancora non trovata: usa Dettagli per aggiungerla a mano");
+    });
+    return;
+  }
   if(a==="open"){ s.open=!s.open; render(); if(s.open) completaAnteprime(s); return }
   if(a==="edit"){ s.openDet=!s.openDet; render(); return }
   if(a==="del"){ removeShow(s); return }
