@@ -320,20 +320,21 @@
   <a href="https://musicbrainz.org/" target="_blank" rel="noopener" style="color:#7d6f8a">MusicBrainz</a> /
   <a href="https://coverartarchive.org/" target="_blank" rel="noopener" style="color:#7d6f8a">Cover Art Archive</a>.<br>
   Segnalazioni e suggerimenti: <span class="posta"></span>
-  · <span title="Serve a capire se un dispositivo sta usando una versione vecchia">versione del 9 novembre 2026 · b</span>
+  · <span title="Serve a capire se un dispositivo sta usando una versione vecchia">versione del 5 dicembre 2026 · a</span>
 </footer>
 
+<div class="ov" id="ovInfo" style="z-index:70">
+  <div class="modal">
+    <h2 id="infoTit"></h2>
+    <div class="res" id="infoList"></div>
+    <div class="mact"><span class="sp"></span><button class="btn gh" id="infoClose">Chiudi</button></div>
+  </div>
+</div>
 <div class="ov" id="ovAdd">
   <div class="modal">
     <h2>Aggiungi un album</h2>
     <div class="rowf">
       <input id="sq" class="fld" placeholder="Artista e titolo, i risultati arrivano da soli…" autocomplete="off">
-      <select id="prov" class="fld" style="flex:none; max-width:170px" title="Fonte da interrogare">
-        <option value="tutte">Tutte le fonti</option>
-        <option value="itunes">Apple Music</option>
-        <option value="deezer">Deezer</option>
-        <option value="mb">MusicBrainz</option>
-      </select>
     </div>
     <div class="res" id="res"></div>
     <div class="hint" id="hintProv"></div>
@@ -644,7 +645,7 @@ function detailHtml(s){
     '<textarea class="fld" rows="4" data-f="tracks" data-i="'+s.id+'">'+esc(s.tracks.map(function(t){ return t.name }).join("\n"))+'</textarea>'+
     '<label>Nota</label><textarea class="fld" rows="2" data-f="note" data-i="'+s.id+'" placeholder="Dove l\'hai scoperto, cosa ti ricorda…">'+esc(s.note||"")+'</textarea>'+
     '<div class="fin">Aggiunto il '+new Date(s.added).toLocaleDateString("it-IT")+
-    (s.src?' · fonte '+nomeFonte(s.src.p):' · inserito a mano')+
+
     (w?' · <a href="'+esc(w.href)+'" target="_blank" rel="noopener" style="color:var(--acc)">scheda</a>':'')+'</div>'+
     '</div>';
 }
@@ -669,7 +670,7 @@ function card(s){
                  :'<button class="btn sm" data-a="done" data-i="'+s.id+'" title="Segna come ascoltato">✓ Ascoltato</button>')+
      '<button class="btn sm" data-a="open" data-i="'+s.id+'">'+(s.open?"▴":"▾")+' Brani</button>'+
      '<button class="btn sm" data-a="edit" data-i="'+s.id+'">'+(s.openDet?"▴":"▾")+' Dettagli</button>'+
-     (w?'<a class="info" href="'+esc(w.href)+'" target="_blank" rel="noopener" title="'+esc(w.tip)+'">↗ Info</a>':'')+
+     '<button class="btn sm gh" data-a="info" data-i="'+s.id+'" title="Apri le schede di questo album">↗ Info</button>'+
      '</div>';
   if(s.note) h+='<div class="note">'+esc(s.note)+'</div>';
   h+='</div></div>';
@@ -760,6 +761,7 @@ function scalettaDi(s){
 document.addEventListener("click",function(ev){
   var b=ev.target.closest("[data-a]"); if(!b) return;
   var a=b.dataset.a, s=find(b.dataset.i); if(!s) return;
+  if(a==="info"){ apriInfoAlbum(s); return }
   if(a==="open"){ s.open=!s.open; render(); if(s.open) completaAnteprime(s); return }
   if(a==="edit"){ s.openDet=!s.openDet; render(); return }
   if(a==="del"){ removeShow(s); return }
@@ -833,7 +835,6 @@ document.getElementById("bManualToggle").onclick=function(){
   var m=document.getElementById("mManual"); m.hidden=!m.hidden;
   if(!m.hidden){ document.getElementById("mT").value=document.getElementById("sq").value; document.getElementById("mA").focus() }
 };
-document.getElementById("prov").onchange=function(){ cfg.prov=this.value; saveCfg(); cerca() };
 document.getElementById("bManualSave").onclick=function(){
   var a=document.getElementById("mA").value.trim(), t=document.getElementById("mT").value.trim();
   if(!t){ toast("Il titolo è obbligatorio"); return }
@@ -968,6 +969,60 @@ function dzAlbum(a){
                tracks:tr.map(function(x,i){ return {n:x.track_position||i+1, disc:x.disk_number||1, name:x.title||"", ms:(x.duration||0)*1000, prev:x.preview||"", dz:x.id||0} }) };
     });
 }
+/* ↗ Info: sempre le tre schede. Se un sito non ha ancora l'album, si cerca per artista e titolo;
+   se non si trova, il link porta alla ricerca su quel sito. */
+var cacheAlbum={};
+function risolviAlbum(o){
+  var chiave=(o.src&&o.src.id)||(o.artist+"|"+o.title);
+  if(cacheAlbum[chiave]) return Promise.resolve(cacheAlbum[chiave]);
+  var ids={};
+  if(o.src){ if(o.src.p==="itunes") ids.apple=o.src.id; if(o.src.p==="deezer") ids.deezer=o.src.id; if(o.src.p==="mb") ids.mb=o.src.id; }
+  var q=o.artist+" "+o.title, nt=norm(o.title);
+  function scegli(l){ var a=(l||[]).filter(function(x){ return norm(x.title)===nt })[0]; return a||null }
+  var compiti=[];
+  if(!ids.apple) compiti.push(itStore(q,"it").then(function(l){ var a=scegli(l); if(a) ids.apple=a.id }).catch(function(){}));
+  if(!ids.deezer) compiti.push(dzSearch(q).then(function(l){ var a=scegli(l); if(a) ids.deezer=a.id }).catch(function(){}));
+  if(!ids.mb) compiti.push(mbSearch(q).then(function(l){ var a=scegli(l); if(a) ids.mb=a.id }).catch(function(){}));
+  return Promise.all(compiti).then(function(){ cacheAlbum[chiave]=ids; return ids });
+}
+function schedeAlbum(o,ids){
+  var q=encodeURIComponent(o.artist+" "+o.title);
+  return [
+    ids.apple ? {nome:"Apple Music", href:"https://music.apple.com/album/"+ids.apple}
+              : {nome:"Cerca su Apple Music", href:"https://music.apple.com/it/search?term="+q},
+    ids.deezer ? {nome:"Deezer", href:"https://www.deezer.com/album/"+ids.deezer}
+               : {nome:"Cerca su Deezer", href:"https://www.deezer.com/search/"+q+"/album"},
+    ids.mb ? {nome:"MusicBrainz", href:"https://musicbrainz.org/release-group/"+ids.mb}
+           : {nome:"Cerca su MusicBrainz", href:"https://musicbrainz.org/search?query="+q+"&type=release_group"}
+  ];
+}
+function disegnaPannelloAlbum(o,ids){
+  document.getElementById("infoTit").textContent="Schede dell'album";
+  var sopra='<div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start">'+
+    '<div style="display:flex; gap:12px; align-items:flex-start; flex:1 1 220px; min-width:0">'+
+      (o.cover?'<img src="'+esc(o.cover)+'" alt="" style="width:76px; height:76px; object-fit:cover; border-radius:6px; flex:none" onerror="this.style.visibility=\'hidden\'">':'')+
+      '<div style="min-width:0"><div style="font-weight:600; font-size:15px">'+esc(o.title)+'</div>'+
+      '<div class="s" style="color:var(--dim); font-size:12.5px; margin-top:2px">'+esc(o.artist)+(o.year?' · '+esc(o.year):'')+'</div></div></div>'+
+    '<div style="display:flex; flex-direction:column; gap:6px; flex:0 1 230px; min-width:180px">'+
+      schedeAlbum(o,ids).map(function(x){
+        return '<a class="btn sm" href="'+esc(x.href)+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none; text-align:left">'+esc(x.nome)+'</a>';
+      }).join("")+
+    '</div></div>';
+  document.getElementById("infoList").innerHTML=sopra;
+}
+var pannelloAlbum="";
+function apriInfoAlbum(o){
+  var chiave=(o.src&&o.src.id)||(o.artist+"|"+o.title);
+  pannelloAlbum=chiave;
+  document.getElementById("ovInfo").classList.add("on");
+  disegnaPannelloAlbum(o,{});
+  risolviAlbum(o).then(function(ids){
+    if(pannelloAlbum===chiave && document.getElementById("ovInfo").classList.contains("on")) disegnaPannelloAlbum(o,ids);
+  });
+}
+document.getElementById("infoClose").onclick=function(){ document.getElementById("ovInfo").classList.remove("on") };
+document.getElementById("ovInfo").addEventListener("click",function(e){ if(e.target===this) this.classList.remove("on") });
+
 function nomeFonte(p){ return p==="mb"?"MusicBrainz":p==="deezer"?"Deezer":"Apple Music" }
 /* ricerca combinata: Deezer, Apple Italia e Apple USA insieme, un solo
    elenco senza doppioni e in ordine di pertinenza. Deezer per primo perché
@@ -992,36 +1047,38 @@ function hintFonte(){
 }
 function cerca(){
   var q=document.getElementById("sq").value.trim(), res=document.getElementById("res"), hint=document.getElementById("hintProv");
-  hint.textContent=hintFonte();
+  hint.textContent="";
   if(q.length<2){ res.innerHTML=""; return }
   var mio=++cerca._n;
   res.innerHTML='<div class="empty">Cerco…</div>';
-  var fonte={mb:mbSearch, itunes:itSearch, deezer:function(x){ return dzSearch(x).then(function(l){ return ordinaPertinenza(x,l) }) }}[cfg.prov]||cercaTutte;
-  fonte(q).then(function(lista){
+  cercaTutte(q).then(function(lista){
     // Apple non ha tutto: se nessun risultato è davvero convincente, si
     // aggiungono in coda quelli di MusicBrainz, senza dover cambiare fonte
     var migliore=lista.length?lista[0]._p:0;
-    if(cfg.prov!=="mb" && migliore<9) return mbSearch(q).then(function(l2){
+    if(migliore<9) return mbSearch(q).then(function(l2){
       return lista.concat(l2.filter(function(a){ return a._p>=6 }).slice(0,8)); }).catch(function(){ return lista });
     return lista;
   }).then(function(lista){
     if(mio!==cerca._n) return;
     cerca._ultimi=lista;
-    if(!lista.length){ res.innerHTML='<div class="empty">Nessun risultato'+(cfg.prov==="mb"?"":" — prova con MusicBrainz")+'</div>'; return }
+    if(!lista.length){ res.innerHTML='<div class="empty">Nessun risultato: prova con un altro titolo o con l\'artista.</div>'; return }
     res.innerHTML=lista.map(function(a,i){
-      return '<button class="ri" data-r="'+i+'"><img src="'+esc(a.thumb)+'" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'+
-        '<span style="flex:1;min-width:0"><span class="n">'+esc(a.title)+'</span>'+
-        '<span class="src '+a.p+'">'+nomeFonte(a.p)+'</span><br>'+
-        '<span class="s">'+esc(a.artist)+(a.year?" · "+esc(a.year):"")+(a.n?" · "+a.n+" brani":"")+'</span></span></button>';
+      return '<div class="ri"><img src="'+esc(a.thumb)+'" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'+
+        '<span style="flex:1;min-width:0"><span class="n">'+esc(a.title)+'</span><br>'+
+        '<span class="s">'+esc(a.artist)+(a.year?" · "+esc(a.year):"")+(a.n?" · "+a.n+" brani":"")+'</span></span>'+
+        '<span style="display:flex; gap:6px; flex:none"><button class="btn sm gh" data-rinfo="'+i+'" title="Confronta le schede, senza aggiungerlo">↗ Info</button>'+
+        '<button class="btn sm" data-radd="'+i+'">+ Aggiungi</button></span></div>';
     }).join("");
   }).catch(function(){ if(mio===cerca._n) res.innerHTML='<div class="empty">Fonte non raggiungibile</div>' });
 }
 cerca._n=0;
 document.getElementById("sq").addEventListener("input",function(){ clearTimeout(cerca._t); cerca._t=setTimeout(cerca,350) });
 document.getElementById("res").addEventListener("click",function(e){
-  var b=e.target.closest("[data-r]"); if(!b) return;
-  var a=cerca._ultimi[Number(b.dataset.r)]; if(!a) return;
-  b.querySelector(".n").textContent="Scarico la scaletta…";
+  var inf=e.target.closest("[data-rinfo]");
+  if(inf){ var ai=cerca._ultimi[Number(inf.dataset.rinfo)]; if(ai) apriInfoAlbum(ai); return }
+  var b=e.target.closest("[data-radd]"); if(!b) return;
+  var a=cerca._ultimi[Number(b.dataset.radd)]; if(!a) return;
+  var riga=b.closest(".ri"); if(riga) riga.innerHTML='<span class="s">Scarico la scaletta…</span>';
   (a.p==="mb"?mbAlbum(a):a.p==="deezer"?dzAlbum(a):itAlbum(a.id,a.st)).then(function(o){
     if(!o.title) o.title=a.title; if(!o.artist) o.artist=a.artist; if(!o.year) o.year=a.year; if(!o.cover) o.cover=a.cover;
     addShow(o);
@@ -1284,7 +1341,6 @@ document.addEventListener("change",function(e){
 document.getElementById("fvoto").addEventListener("change",render);
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"){ ovAdd.classList.remove("on"); ovAcc.classList.remove("on") } });
 loadCfg();
-document.getElementById("prov").value=cfg.prov||"tutte";
 loadSess();
 try{ var tsalv=localStorage.getItem(KEY+":tab"); if(COLS.indexOf(tsalv)>-1) tabAttiva=tsalv }catch(e){}
 try{
