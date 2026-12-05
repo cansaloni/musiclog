@@ -323,6 +323,14 @@
   · <span title="Serve a capire se un dispositivo sta usando una versione vecchia">versione del 5 dicembre 2026 · a</span>
 </footer>
 
+<div class="ov" id="ovRec">
+  <div class="modal">
+    <h2 id="recTit">Consigli</h2>
+    <div class="hint" id="recHint"></div>
+    <div class="res" id="recList"></div>
+    <div class="mact"><span class="sp"></span><button class="btn gh" id="recClose">Chiudi</button></div>
+  </div>
+</div>
 <div class="ov" id="ovInfo" style="z-index:70">
   <div class="modal">
     <h2 id="infoTit"></h2>
@@ -671,6 +679,7 @@ function card(s){
      '<button class="btn sm" data-a="open" data-i="'+s.id+'">'+(s.open?"▴":"▾")+' Brani</button>'+
      '<button class="btn sm" data-a="edit" data-i="'+s.id+'">'+(s.openDet?"▴":"▾")+' Dettagli</button>'+
      '<button class="btn sm gh" data-a="info" data-i="'+s.id+'" title="Apri le schede di questo album">↗ Info</button>'+
+     (s.done?'<button class="btn sm gh" data-a="consigli" data-i="'+s.id+'" title="Cinque album simili a questo">✨ Consigli</button>':'')+
      '</div>';
   if(s.note) h+='<div class="note">'+esc(s.note)+'</div>';
   h+='</div></div>';
@@ -762,6 +771,7 @@ document.addEventListener("click",function(ev){
   var b=ev.target.closest("[data-a]"); if(!b) return;
   var a=b.dataset.a, s=find(b.dataset.i); if(!s) return;
   if(a==="info"){ apriInfoAlbum(s); return }
+  if(a==="consigli"){ consigliAlbum(s); return }
   if(a==="open"){ s.open=!s.open; render(); if(s.open) completaAnteprime(s); return }
   if(a==="edit"){ s.openDet=!s.openDet; render(); return }
   if(a==="del"){ removeShow(s); return }
@@ -1011,17 +1021,78 @@ function disegnaPannelloAlbum(o,ids){
   document.getElementById("infoList").innerHTML=sopra;
 }
 var pannelloAlbum="";
+/* le schede compaiono una volta sola, complete: niente link che cambiano sotto gli occhi */
 function apriInfoAlbum(o){
   var chiave=(o.src&&o.src.id)||(o.artist+"|"+o.title);
   pannelloAlbum=chiave;
+  function aperto(){ return pannelloAlbum===chiave && document.getElementById("ovInfo").classList.contains("on") }
   document.getElementById("ovInfo").classList.add("on");
-  disegnaPannelloAlbum(o,{});
-  risolviAlbum(o).then(function(ids){
-    if(pannelloAlbum===chiave && document.getElementById("ovInfo").classList.contains("on")) disegnaPannelloAlbum(o,ids);
+  if(cacheAlbum[chiave]){ disegnaPannelloAlbum(o,cacheAlbum[chiave]); return }
+  document.getElementById("infoTit").textContent="Schede dell'album";
+  document.getElementById("infoList").innerHTML='<div class="empty">Carico le schede…</div>';
+  var tempo=new Promise(function(res){ setTimeout(function(){ res(null) },4000) });
+  Promise.race([risolviAlbum(o),tempo]).then(function(ids){
+    if(aperto()) disegnaPannelloAlbum(o,ids||{});
   });
 }
 document.getElementById("infoClose").onclick=function(){ document.getElementById("ovInfo").classList.remove("on") };
+document.getElementById("recClose").onclick=function(){ document.getElementById("ovRec").classList.remove("on") };
+document.getElementById("ovRec").addEventListener("click",function(e){ if(e.target===this) this.classList.remove("on") });
 document.getElementById("ovInfo").addEventListener("click",function(e){ if(e.target===this) this.classList.remove("on") });
+
+/* cinque album di artisti simili a quello ascoltato, da Deezer; diversi a ogni apertura */
+function consigliAlbum(s){
+  document.getElementById("recTit").textContent="Simili a «"+s.title+"»";
+  var hint=document.getElementById("recHint"), list=document.getElementById("recList");
+  document.getElementById("ovRec").classList.add("on");
+  hint.textContent=""; list.innerHTML='<div class="empty">Cerco…</div>';
+  var gia={};
+  db.shows.forEach(function(x){ if(x.src&&x.src.p==="deezer") gia["d"+x.src.id]=1; gia[norm(x.artist)+"|"+norm(x.title)]=1 });
+  risolviAlbum(s).then(function(ids){
+    if(!ids.deezer){ list.innerHTML='<div class="empty">Non trovo abbastanza dati per questo album.</div>'; return }
+    return jsonp("https://api.deezer.com/album/"+ids.deezer).then(function(al){
+      var aid=al.artist&&al.artist.id;
+      if(!aid) throw new Error("nessun artista");
+      return jsonp("https://api.deezer.com/artist/"+aid+"/related").then(function(r){
+        var artisti=(r.data||[]).slice(0,8);
+        return Promise.all(artisti.map(function(x){
+          return jsonp("https://api.deezer.com/artist/"+x.id+"/albums?limit=4").then(function(j){ return j.data||[] }).catch(function(){ return [] });
+        })).then(function(liste){
+          var pool=[], visti={};
+          liste.forEach(function(l){ l.forEach(function(a){
+            var k="d"+a.id, kn=norm(a.artist?a.artist.name:"")+"|"+norm(a.title);
+            if(gia[k]||gia[kn]||visti[k]) return; visti[k]=1; pool.push(a);
+          }) });
+          for(var j=pool.length-1;j>0;j--){ var x=Math.floor(Math.random()*(j+1)), t=pool[j]; pool[j]=pool[x]; pool[x]=t }
+          var scelti=pool.slice(0,5);
+          if(!scelti.length){ list.innerHTML='<div class="empty">Nessun suggerimento nuovo per ora.</div>'; return }
+          hint.textContent="Album che non hai ancora in lista, di artisti vicini a quello che hai ascoltato.";
+          list.innerHTML=scelti.map(function(a,i){
+            var d={p:"deezer", id:a.id, src:{p:"deezer",id:a.id}, artist:(a.artist&&a.artist.name)||"", title:a.title, cover:a.cover_xl||a.cover_big||"", thumb:a.cover_medium||a.cover||""};
+            cacheRec[i]=d;
+            return '<div class="ri"><img src="'+esc(d.thumb)+'" alt="" onerror="this.style.visibility=\'hidden\'">'+
+              '<span style="flex:1; min-width:0"><span class="n">'+esc(d.title)+'</span><br><span class="s">'+esc(d.artist)+'</span></span>'+
+              '<span style="display:flex; gap:6px; flex:none"><button class="btn sm gh" data-recinfo="'+i+'">↗ Info</button>'+
+              '<button class="btn sm" data-recadd="'+i+'">+ Aggiungi</button></span></div>';
+          }).join("");
+        });
+      });
+    });
+  }).catch(function(){ list.innerHTML='<div class="empty">Non riesco a cercare consigli ora: riprova tra poco.</div>' });
+}
+var cacheRec={};
+document.getElementById("recList").addEventListener("click",function(e){
+  var inf=e.target.closest("[data-recinfo]"), add=e.target.closest("[data-recadd]");
+  if(inf){ var d=cacheRec[Number(inf.dataset.recinfo)]; if(d) apriInfoAlbum(d); return }
+  if(!add) return;
+  var a=cacheRec[Number(add.dataset.recadd)]; if(!a) return;
+  var riga=add.closest(".ri"); if(riga) riga.innerHTML='<span class="s">Scarico la scaletta…</span>';
+  dzAlbum(a).then(function(o){
+    document.getElementById("ovRec").classList.remove("on");
+    if(!o.title) o.title=a.title; if(!o.artist) o.artist=a.artist; if(!o.cover) o.cover=a.cover;
+    addShow(o);
+  }).catch(function(){ toast("Non riesco a scaricare la scaletta") });
+});
 
 function nomeFonte(p){ return p==="mb"?"MusicBrainz":p==="deezer"?"Deezer":"Apple Music" }
 /* ricerca combinata: Deezer, Apple Italia e Apple USA insieme, un solo
