@@ -320,7 +320,7 @@
   <a href="https://musicbrainz.org/" target="_blank" rel="noopener" style="color:#7d6f8a">MusicBrainz</a> /
   <a href="https://coverartarchive.org/" target="_blank" rel="noopener" style="color:#7d6f8a">Cover Art Archive</a>.<br>
   Segnalazioni e suggerimenti: <span class="posta"></span>
-  · <span title="Serve a capire se un dispositivo sta usando una versione vecchia">versione del 5 dicembre 2026 · a</span>
+  · <span title="Serve a capire se un dispositivo sta usando una versione vecchia">versione del 5 dicembre 2026 · b</span>
 </footer>
 
 <div class="ov" id="ovRec">
@@ -862,6 +862,14 @@ function getJSON(url,opt){
    interrogano insieme quello italiano e quello americano, si tolgono i
    doppioni e si riordina per pertinenza, perché l'ordine di Apple premia
    i singoli e le cover rispetto all'album che stai cercando.            */
+/* titolo "di base": senza diciture di edizione né parentesi, così "Deluxe" o "Remastered" non impediscono di trovare l'album */
+function titoloBase(t){
+  return norm(String(t||"").replace(/\(.*?\)|\[.*?\]/g," ").replace(/\b(deluxe|remaster\w*|edition|edizione|expanded|bonus|special|anniversary|version|mono|stereo|live|ristampa|reissue)\b/gi," ")).replace(/\s+/g," ").trim();
+}
+function stessoArtista(a,b){
+  var x=norm(a).split(" ")[0], y=norm(b).split(" ")[0];
+  return !x || !y || x===y || norm(a).indexOf(y)>-1 || norm(b).indexOf(x)>-1;
+}
 function norm(s){ return String(s||"").toLowerCase().replace(/[’']/g,"").replace(/[^a-z0-9àèéìòù]+/g," ").trim() }
 function pertinenza(q,a){
   var tok=norm(q).split(" ").filter(function(w){ return w.length>1 }), hay=norm(a.artist+" "+a.title), p=0;
@@ -987,10 +995,10 @@ function risolviAlbum(o){
   if(cacheAlbum[chiave]) return Promise.resolve(cacheAlbum[chiave]);
   var ids={};
   if(o.src){ if(o.src.p==="itunes") ids.apple=o.src.id; if(o.src.p==="deezer") ids.deezer=o.src.id; if(o.src.p==="mb") ids.mb=o.src.id; }
-  var q=o.artist+" "+o.title, nt=norm(o.title);
-  function scegli(l){ var a=(l||[]).filter(function(x){ return norm(x.title)===nt })[0]; return a||null }
+  var q=o.artist+" "+o.title, nt=titoloBase(o.title);
+  function scegli(l){ var a=(l||[]).filter(function(x){ return titoloBase(x.title)===nt && stessoArtista(x.artist||"",o.artist||"") })[0]; return a||null }
   var compiti=[];
-  if(!ids.apple) compiti.push(itStore(q,"it").then(function(l){ var a=scegli(l); if(a) ids.apple=a.id }).catch(function(){}));
+  if(!ids.apple) compiti.push(Promise.all([itStore(q,"it"),itStore(q,"us")]).then(function(r){ var a=scegli(r[0].concat(r[1])); if(a) ids.apple=a.id }).catch(function(){}));
   if(!ids.deezer) compiti.push(dzSearch(q).then(function(l){ var a=scegli(l); if(a) ids.deezer=a.id }).catch(function(){}));
   if(!ids.mb) compiti.push(mbSearch(q).then(function(l){ var a=scegli(l); if(a) ids.mb=a.id }).catch(function(){}));
   return Promise.all(compiti).then(function(){ cacheAlbum[chiave]=ids; return ids });
@@ -1056,7 +1064,10 @@ function consigliAlbum(s){
       return jsonp("https://api.deezer.com/artist/"+aid+"/related").then(function(r){
         var artisti=(r.data||[]).slice(0,8);
         return Promise.all(artisti.map(function(x){
-          return jsonp("https://api.deezer.com/artist/"+x.id+"/albums?limit=4").then(function(j){ return j.data||[] }).catch(function(){ return [] });
+          // ogni album porta il nome dell'artista: se Deezer non lo mette, si usa quello del gruppo collegato
+          return jsonp("https://api.deezer.com/artist/"+x.id+"/albums?limit=4").then(function(j){
+            return (j.data||[]).map(function(a){ if(!a.artist) a.artist={name:x.name}; return a });
+          }).catch(function(){ return [] });
         })).then(function(liste){
           var pool=[], visti={};
           liste.forEach(function(l){ l.forEach(function(a){
@@ -1068,10 +1079,10 @@ function consigliAlbum(s){
           if(!scelti.length){ list.innerHTML='<div class="empty">Nessun suggerimento nuovo per ora.</div>'; return }
           hint.textContent="Album che non hai ancora in lista, di artisti vicini a quello che hai ascoltato.";
           list.innerHTML=scelti.map(function(a,i){
-            var d={p:"deezer", id:a.id, src:{p:"deezer",id:a.id}, artist:(a.artist&&a.artist.name)||"", title:a.title, cover:a.cover_xl||a.cover_big||"", thumb:a.cover_medium||a.cover||""};
+            var d={p:"deezer", id:a.id, src:{p:"deezer",id:a.id}, artist:(a.artist&&a.artist.name)||"", year:(a.release_date||"").slice(0,4), title:a.title, cover:a.cover_xl||a.cover_big||"", thumb:a.cover_medium||a.cover||""};
             cacheRec[i]=d;
             return '<div class="ri"><img src="'+esc(d.thumb)+'" alt="" onerror="this.style.visibility=\'hidden\'">'+
-              '<span style="flex:1; min-width:0"><span class="n">'+esc(d.title)+'</span><br><span class="s">'+esc(d.artist)+'</span></span>'+
+              '<span style="flex:1; min-width:0"><span class="n">'+esc(d.title)+'</span><br><span class="s">'+esc(d.artist)+(d.year?' · '+esc(d.year):'')+'</span></span>'+
               '<span style="display:flex; gap:6px; flex:none"><button class="btn sm gh" data-recinfo="'+i+'">↗ Info</button>'+
               '<button class="btn sm" data-recadd="'+i+'">+ Aggiungi</button></span></div>';
           }).join("");
